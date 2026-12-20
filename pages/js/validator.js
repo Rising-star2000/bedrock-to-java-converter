@@ -130,6 +130,11 @@ export function validateProject(files, modId, loader, mcVersion) {
     const st = stripCommentsAndStrings(v);
     if ((st.match(/\{/g) || []).length !== (st.match(/\}/g) || []).length) javaErrors.push(`${p}: unbalanced braces`);
     if ((st.match(/\(/g) || []).length !== (st.match(/\)/g) || []).length) javaErrors.push(`${p}: unbalanced parens`);
+    const seenMp = new Set();
+    for (const m of st.matchAll(/\bprivate\s+final\s+ModelPart\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;/g)) {
+      if (seenMp.has(m[1])) javaErrors.push(`${p}: duplicate ModelPart field '${m[1]}'`);
+      seenMp.add(m[1]);
+    }
   }
   checks.push({ name: "Java source structure", passed: javaErrors.length === 0, errors: javaErrors, warnings: [] });
 
