@@ -1,0 +1,18 @@
+{
+  "name": "Bedrock2Java Converter",
+  "short_name": "Bedrock2Java",
+  "description": "Convert Minecraft Bedrock Edition addons (.mcaddon, .mcpack, .zip) into Java Edition mods right in your browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0f131a",
+  "theme_color": "#0f131a",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

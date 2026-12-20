@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f131a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Convert Minecraft Bedrock Edition addons (.mcaddon, .mcpack, .zip) into editable Java Edition mod projects directly in your browser on any device." />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <title>Bedrock2Java Converter</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon.svg" alt="" class="logo-img" width="40" height="40" />
+      <div>
+        <h1>Bedrock2Java Converter</h1>
+        <p class="subtitle">Bedrock Addon (.mcaddon / .mcpack / .zip) → Java Edition Mod</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill pill-accent">Runs in Your Browser</span>
+      <span class="pill">Fabric · NeoForge · Forge</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="grid-2">
+      <div class="card">
+        <h2>1. Choose Bedrock Addon</h2>
+        <div id="dropzone" class="dropzone" role="button" tabindex="0">
+          <p class="drop-title">Tap to pick or drop your addon file</p>
+          <p class="drop-sub">Supports <code>.mcaddon</code>, <code>.mcpack</code>, and <code>.zip</code> — files stay privately on your device</p>
+          <input id="fileInput" type="file" hidden />
+        </div>
+        <div class="row-actions">
+          <button id="pickFileBtn" class="btn btn-primary" type="button">Choose File</button>
+          <button id="sampleAdventureBtn" class="btn btn-secondary" type="button">Try Sample Addon</button>
+          <button id="sampleMiniBtn" class="btn btn-secondary" type="button">Try Minimal Pack</button>
+        </div>
+        <div id="activeAddonInfo" class="info-banner hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>2. Target Version &amp; Loader</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="mcVersionSelect">Minecraft Java Version</label>
+            <select id="mcVersionSelect">
+              <option value="1.21.1" selected>1.21.1 (Recommended · Java 21)</option>
+              <option value="1.21.4">1.21.4 (Java 21)</option>
+              <option value="1.20.1">1.20.1 (Java 17)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="loaderSelect">Mod Loader</label>
+            <select id="loaderSelect">
+              <option value="fabric" selected>Fabric (Loom + Fabric API)</option>
+              <option value="neoforge">NeoForge (ModDevGradle)</option>
+              <option value="forge">Forge (ForgeGradle 6)</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="aiAssistCheck" type="checkbox" checked />
+          <span>Include guided Java templates &amp; suggestions for unsupported features</span>
+        </label>
+
+        <div class="action-bar">
+          <button id="convertBtn" class="btn btn-primary" type="button" disabled>Convert Addon</button>
+          <button id="exportZipBtn" class="btn btn-success" type="button" disabled>Download Java Project (.zip)</button>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-header">
+            <span id="statusLabel">Waiting for addon file…</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressBar" class="progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Detected Features</h2>
+        <div id="detectedFeatures" class="empty-state">Choose a Bedrock addon or try a sample pack to inspect all 17 categories.</div>
+      </div>
+
+      <div class="card">
+        <h2>Conversion Summary</h2>
+        <p class="card-note">Features are only marked <strong>Converted</strong> after passing deterministic translation and validation checks.</p>
+        <div class="table-scroll">
+          <table class="summary-table">
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Status</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="summaryBody">
+              <tr><td colspan="3" class="empty-cell">No conversion run yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <h2>Validation System</h2>
+        <div id="validationChecks" class="empty-state">Validation results appear after conversion.</div>
+      </div>
+
+      <div class="card">
+        <h2>Warnings &amp; Manual Review Notes</h2>
+        <div id="issuesList" class="empty-state">No warnings yet.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <div>
+          <h2>Generated Source &amp; Resource Preview</h2>
+          <span id="selectedFilePath" class="mono-muted">Select a file to inspect</span>
+        </div>
+        <button id="copyFileBtn" class="btn btn-secondary btn-sm" type="button" disabled>Copy File</button>
+      </div>
+      <select id="mobileFileSelect" class="mobile-file-select hidden" aria-label="Select generated file"></select>
+      <div class="code-browser">
+        <div id="fileTree" class="file-tree">
+          <div class="empty-state">Convert an addon to browse generated Java classes, Gradle configs, models, recipes, and loot tables.</div>
+        </div>
+        <pre id="codeViewer" class="code-viewer">// Generated source code preview will appear here.</pre>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>How to Compile Your Exported <code>.zip</code> into a <code>.jar</code></h2>
+      <div class="guide-grid">
+        <div class="guide-box">
+          <h3>On Phone or Tablet (No PC Needed)</h3>
+          <ol>
+            <li>Tap <strong>Download Java Project (.zip)</strong> and extract it.</li>
+            <li>Upload the files to a new GitHub repository.</li>
+            <li>Open the <strong>Actions</strong> tab — the bundled <code>.github/workflows/build-mod.yml</code> compiles your mod automatically and gives you a downloadable <code>.jar</code>.</li>
+          </ol>
+        </div>
+        <div class="guide-box">
+          <h3>On Windows / macOS / Linux PC</h3>
+          <ol>
+            <li>Install Java 21 (for MC 1.21.x) or Java 17 (for MC 1.20.1) and Gradle 8.8+.</li>
+            <li>Extract the exported <code>.zip</code> and open a terminal inside the folder.</li>
+            <li>Run <code>gradle build</code> — find your mod <code>.jar</code> inside <code>build/libs/</code>.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Conversion Logs</h2>
+      <pre id="logConsole" class="log-console">[ready] Browser converter ready. All files stay on your device.</pre>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Bedrock2Java Converter · Open Source (MIT)</span>
+    <a href="https://github.com/Rising-star2000/bedrock-to-java-converter" target="_blank" rel="noopener">GitHub Source</a>
+  </footer>
+
+  <script src="./vendor/jszip.min.js"></script>
+  <script type="module" src="./js/ui.js"></script>
+</body>
+</html>

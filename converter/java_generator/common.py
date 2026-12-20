@@ -849,3 +849,36 @@ def write_common_sources_and_resources(
 
     # 10. Conversion report
     write_conversion_report(mod_ir, project_dir)
+
+    # 11. GitHub Actions workflow so users on any device can compile a .jar automatically
+    build_wf = f"""name: Build Mod JAR
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "{adapter.java_version}"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.8"
+      - name: Compile mod JAR
+        run: gradle build --no-daemon
+      - name: Upload built mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: {mod_ir.mod_id}-{mod_ir.loader}-{mod_ir.mc_version}-jar
+          path: |
+            build/libs/*.jar
+            !build/libs/*-sources.jar
+            !build/libs/*-dev.jar
+"""
+    write_text(project_dir / ".github" / "workflows" / "build-mod.yml", build_wf)
