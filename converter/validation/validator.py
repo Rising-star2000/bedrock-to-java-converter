@@ -244,6 +244,12 @@ class ProjectValidator:
                 java_errors.append(f"{jf.relative_to(project_dir).as_posix()}: unbalanced parentheses")
             if f"class {jf.stem}" not in raw and f"interface {jf.stem}" not in raw:
                 java_errors.append(f"{jf.relative_to(project_dir).as_posix()}: class name does not match filename")
+            mp_fields = re.findall(r"\bprivate\s+final\s+ModelPart\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*;", stripped)
+            seen_mp: set[str] = set()
+            for mf in mp_fields:
+                if mf in seen_mp:
+                    java_errors.append(f"{jf.relative_to(project_dir).as_posix()}: duplicate ModelPart field '{mf}'")
+                seen_mp.add(mf)
         checks.append(ValidationCheck("Java source structure", len(java_errors) == 0, errors=java_errors))
 
         # 9. Java compilation check (when compilation was attempted)

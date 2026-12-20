@@ -45,7 +45,11 @@ def _safe_field(name: str) -> str:
 
 def _safe_var(name: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9_]", "_", name).lower()
-    if cleaned in {"class", "public", "private", "static", "final", "void", "return", "new", "this", "super", "default", "switch", "case", "int", "float", "double", "boolean"}:
+    if cleaned in {
+        "class", "public", "private", "static", "final", "void", "return", "new",
+        "this", "super", "default", "switch", "case", "int", "float", "double",
+        "boolean", "root", "modelroot", "mesh", "layer_location",
+    }:
         cleaned = f"bone_{cleaned}"
     if cleaned and cleaned[0].isdigit():
         cleaned = f"b_{cleaned}"
@@ -469,7 +473,7 @@ def generate_entity_model_class(entity: EntityIR, mod_ir: JavaModIR, adapter: Ve
                 cur = bone_by_name.get(cur.parent) if cur.parent else None
                 guard += 1
             chain.reverse()
-            getter = "this.root" + "".join(f'.getChild("{n}")' for n in chain)
+            getter = "this.modelRoot" + "".join(f'.getChild("{n}")' for n in chain)
             bone_getters.append(f"        this.{seen_names[bone.name]} = {getter};")
 
         # Animation translation preview lines in setupAnim
@@ -496,7 +500,7 @@ def generate_entity_model_class(entity: EntityIR, mod_ir: JavaModIR, adapter: Ve
     else:
         tex_w, tex_h = 64, 32
         bone_fields.append("    private final ModelPart body;")
-        bone_getters.append('        this.body = this.root.getChild("body");')
+        bone_getters.append('        this.body = this.modelRoot.getChild("body");')
         build_lines.append(
             '        root.addOrReplaceChild("body", CubeListBuilder.create().texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F), PartPose.offset(0.0F, 24.0F, 0.0F));'
         )
@@ -529,11 +533,11 @@ import net.minecraft.util.Mth;
 public class {entity.model_class_name} extends HierarchicalModel<{entity.class_name}> {{
     public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation({rl_call}, "main");
 
-    private final ModelPart root;
+    private final ModelPart modelRoot;
 {fields_str}
 
-    public {entity.model_class_name}(ModelPart root) {{
-        this.root = root;
+    public {entity.model_class_name}(ModelPart modelRoot) {{
+        this.modelRoot = modelRoot;
 {getters_str}
     }}
 
@@ -546,7 +550,7 @@ public class {entity.model_class_name} extends HierarchicalModel<{entity.class_n
 
     @Override
     public ModelPart root() {{
-        return this.root;
+        return this.modelRoot;
     }}
 
     @Override

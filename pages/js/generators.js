@@ -27,7 +27,11 @@ function safeField(n) {
 
 function safeVar(n) {
   let c = n.replace(/[^a-zA-Z0-9_]/g, "_").toLowerCase();
-  const reserved = new Set(["class", "public", "private", "static", "final", "void", "return", "new", "this", "super", "default", "switch", "case", "int", "float", "double", "boolean"]);
+  const reserved = new Set([
+    "class", "public", "private", "static", "final", "void", "return", "new",
+    "this", "super", "default", "switch", "case", "int", "float", "double",
+    "boolean", "root", "modelroot", "mesh", "layer_location",
+  ]);
   if (reserved.has(c)) c = `bone_${c}`;
   if (c && /^\d/.test(c)) c = `b_${c}`;
   return c || "bone";
@@ -202,7 +206,7 @@ function genEntityModelClass(e, modIr, adapter) {
       let cur = b, guard = 0;
       while (cur && guard < 16) { chain.push(cur.name); cur = cur.parent ? byName[cur.parent] : null; guard += 1; }
       chain.reverse();
-      getters.push(`        this.${seen[b.name]} = this.root${chain.map((n) => `.getChild("${n}")`).join("")};`);
+      getters.push(`        this.${seen[b.name]} = this.modelRoot${chain.map((n) => `.getChild("${n}")`).join("")};`);
     }
     for (const a of e.animations || []) {
       anims.push(`        // Bedrock animation: ${a.identifier}`);
@@ -227,12 +231,12 @@ function genEntityModelClass(e, modIr, adapter) {
     }
   } else {
     fields.push("    private final ModelPart body;");
-    getters.push('        this.body = this.root.getChild("body");');
+    getters.push('        this.body = this.modelRoot.getChild("body");');
     builds.push('        root.addOrReplaceChild("body", CubeListBuilder.create().texOffs(0, 0).addBox(-4.0F, -8.0F, -4.0F, 8.0F, 8.0F, 8.0F), PartPose.offset(0.0F, 24.0F, 0.0F));');
     anims.push("        this.body.yRot = netHeadYaw * ((float) Math.PI / 180.0F) * 0.25F;");
   }
 
-  return `package ${modIr.packageName}.client.model;\n\nimport ${modIr.packageName}.entity.${e.className};\nimport net.minecraft.client.model.HierarchicalModel;\nimport net.minecraft.client.model.geom.ModelLayerLocation;\nimport net.minecraft.client.model.geom.ModelPart;\nimport net.minecraft.client.model.geom.PartPose;\nimport net.minecraft.client.model.geom.builders.CubeDeformation;\nimport net.minecraft.client.model.geom.builders.CubeListBuilder;\nimport net.minecraft.client.model.geom.builders.LayerDefinition;\nimport net.minecraft.client.model.geom.builders.MeshDefinition;\nimport net.minecraft.client.model.geom.builders.PartDefinition;\nimport net.minecraft.resources.ResourceLocation;\nimport net.minecraft.util.Mth;\n\npublic class ${e.modelClassName} extends HierarchicalModel<${e.className}> {\n    public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation(${adapter.rl(modIr.modId, e.id)}, "main");\n\n    private final ModelPart root;\n${fields.join("\n")}\n\n    public ${e.modelClassName}(ModelPart root) {\n        this.root = root;\n${getters.join("\n")}\n    }\n\n    public static LayerDefinition createBodyLayer() {\n        MeshDefinition mesh = new MeshDefinition();\n        PartDefinition root = mesh.getRoot();\n${builds.join("\n")}\n        return LayerDefinition.create(mesh, ${texW}, ${texH});\n    }\n\n    @Override\n    public ModelPart root() { return this.root; }\n\n    @Override\n    public void setupAnim(${e.className} entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {\n        this.root().getAllParts().forEach(ModelPart::resetPose);\n        float animTime = ageInTicks * 0.05F;\n${anims.join("\n")}\n    }\n}\n`;
+  return `package ${modIr.packageName}.client.model;\n\nimport ${modIr.packageName}.entity.${e.className};\nimport net.minecraft.client.model.HierarchicalModel;\nimport net.minecraft.client.model.geom.ModelLayerLocation;\nimport net.minecraft.client.model.geom.ModelPart;\nimport net.minecraft.client.model.geom.PartPose;\nimport net.minecraft.client.model.geom.builders.CubeDeformation;\nimport net.minecraft.client.model.geom.builders.CubeListBuilder;\nimport net.minecraft.client.model.geom.builders.LayerDefinition;\nimport net.minecraft.client.model.geom.builders.MeshDefinition;\nimport net.minecraft.client.model.geom.builders.PartDefinition;\nimport net.minecraft.resources.ResourceLocation;\nimport net.minecraft.util.Mth;\n\npublic class ${e.modelClassName} extends HierarchicalModel<${e.className}> {\n    public static final ModelLayerLocation LAYER_LOCATION = new ModelLayerLocation(${adapter.rl(modIr.modId, e.id)}, "main");\n\n    private final ModelPart modelRoot;\n${fields.join("\n")}\n\n    public ${e.modelClassName}(ModelPart modelRoot) {\n        this.modelRoot = modelRoot;\n${getters.join("\n")}\n    }\n\n    public static LayerDefinition createBodyLayer() {\n        MeshDefinition mesh = new MeshDefinition();\n        PartDefinition root = mesh.getRoot();\n${builds.join("\n")}\n        return LayerDefinition.create(mesh, ${texW}, ${texH});\n    }\n\n    @Override\n    public ModelPart root() { return this.modelRoot; }\n\n    @Override\n    public void setupAnim(${e.className} entity, float limbSwing, float limbSwingAmount, float ageInTicks, float netHeadYaw, float headPitch) {\n        this.root().getAllParts().forEach(ModelPart::resetPose);\n        float animTime = ageInTicks * 0.05F;\n${anims.join("\n")}\n    }\n}\n`;
 }
 
 function genEntityRendererClass(e, modIr, adapter) {
