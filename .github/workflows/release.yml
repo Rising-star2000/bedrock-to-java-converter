@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build & test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install build -e ".[dev]"
+      - name: Rebuild fixtures & run tests
+        run: |
+          python tests/fixtures/build_fixtures.py
+          pytest -v -m "not gradle"
+      - name: Build Python package distributions
+        run: python -m build
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

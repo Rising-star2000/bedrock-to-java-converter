@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bedrock2Java Converter</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-cube" aria-hidden="true"></div>
+      <div>
+        <h1>Bedrock2Java Converter</h1>
+        <p class="subtitle">Minecraft Bedrock Addon (.mcaddon / .mcpack / folder) → Native Java Edition Mod</p>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <span class="pill">Fabric · NeoForge · Forge</span>
+      <span class="pill pill-accent">Official Mojang Mappings</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Step 1: Import & Config -->
+    <section class="grid-2">
+      <div class="card">
+        <h2>1. Import Bedrock Addon</h2>
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <p class="drop-title">Drop <code>.mcaddon</code>, <code>.mcpack</code>, or <code>.zip</code> here</p>
+          <p class="drop-sub">or click to browse from disk</p>
+          <input id="fileInput" type="file" accept=".mcaddon,.mcpack,.zip" hidden />
+        </div>
+        <div class="row-actions">
+          <button id="loadSampleBtn" class="btn btn-secondary">Load Sample Addon (<code>sample_adventure.mcaddon</code>)</button>
+        </div>
+        <div class="folder-import">
+          <label for="folderPath">Or import an extracted addon directory path:</label>
+          <div class="input-group">
+            <input id="folderPath" type="text" placeholder="/path/to/extracted_bedrock_addon" />
+            <button id="importFolderBtn" class="btn btn-secondary">Import</button>
+          </div>
+        </div>
+        <div id="activeAddonInfo" class="info-banner hidden"></div>
+      </div>
+
+      <div class="card">
+        <h2>2. Target Configuration & Actions</h2>
+        <div class="form-grid">
+          <div class="field">
+            <label for="mcVersionSelect">Target Minecraft Version</label>
+            <select id="mcVersionSelect">
+              <option value="1.21.1" selected>1.21.1 (Recommended · Java 21)</option>
+              <option value="1.21.4">1.21.4 (Java 21)</option>
+              <option value="1.20.1">1.20.1 (Java 17)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="loaderSelect">Target Mod Loader</label>
+            <select id="loaderSelect">
+              <option value="fabric" selected>Fabric (Loom + Fabric API)</option>
+              <option value="neoforge">NeoForge (ModDevGradle)</option>
+              <option value="forge">Forge (ForgeGradle 6)</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="aiAssistCheck" type="checkbox" checked />
+          <span>Enable AI-assisted translation suggestions &amp; templates for unsupported components</span>
+        </label>
+
+        <div class="action-bar">
+          <button id="convertBtn" class="btn btn-primary" disabled>Convert Addon</button>
+          <button id="exportZipBtn" class="btn btn-secondary" disabled>Export Java Project (.zip)</button>
+          <button id="buildBtn" class="btn btn-warning" disabled>Build Mod (.jar)</button>
+          <button id="downloadJarBtn" class="btn btn-success" disabled>Download .jar</button>
+        </div>
+
+        <div class="progress-wrap">
+          <div class="progress-header">
+            <span id="statusLabel">Waiting for addon import…</span>
+            <span id="progressPct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div id="progressBar" class="progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 2: Detected Features & Honest Conversion Summary -->
+    <section class="grid-2">
+      <div class="card">
+        <h2>Detected Features</h2>
+        <div id="detectedFeatures" class="empty-state">Upload or load a Bedrock addon to inspect its contents across all 17 categories.</div>
+      </div>
+
+      <div class="card">
+        <h2>Conversion Summary</h2>
+        <p class="card-note">Features are only marked <strong>Converted</strong> after passing deterministic translation and validation checks.</p>
+        <table class="summary-table">
+          <thead>
+            <tr>
+              <th>Feature</th>
+              <th>Status</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="summaryBody">
+            <tr><td colspan="3" class="empty-cell">No conversion run yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Step 3: Validation Checks & Warnings / AI Suggestions -->
+    <section class="grid-2">
+      <div class="card">
+        <h2>Validation System</h2>
+        <div id="validationChecks" class="empty-state">Validation results will appear here after conversion and compilation.</div>
+      </div>
+
+      <div class="card">
+        <h2>Unsupported Features &amp; Review Warnings</h2>
+        <div id="issuesList" class="empty-state">No warnings yet.</div>
+      </div>
+    </section>
+
+    <!-- Step 4: Generated Source Code Preview -->
+    <section class="card">
+      <div class="section-header">
+        <h2>Generated Source &amp; Resource Preview</h2>
+        <span id="selectedFilePath" class="mono-muted">Select a file to inspect</span>
+      </div>
+      <div class="code-browser">
+        <div id="fileTree" class="file-tree">
+          <div class="empty-state">Convert an addon to browse generated Java classes, Gradle configs, models, recipes, and loot tables.</div>
+        </div>
+        <pre id="codeViewer" class="code-viewer">// Generated source code preview will appear here.</pre>
+      </div>
+    </section>
+
+    <!-- Step 5: Conversion & Gradle Logs -->
+    <section class="card">
+      <h2>Conversion &amp; Gradle Build Logs</h2>
+      <pre id="logConsole" class="log-console">[ready] Bedrock2Java Converter initialized.</pre>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Bedrock2Java Converter · Open Source (MIT)</span>
+    <span>Supports Fabric · NeoForge · Forge</span>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
