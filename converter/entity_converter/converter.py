@@ -305,6 +305,16 @@ def convert_entities(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
             )
 
         pascal = to_pascal_case(ent_path)
+        is_rideable = "minecraft:rideable" in comps
+        color_hash = sum((idx + 1) * ord(ch) for idx, ch in enumerate(ent_path))
+        palette = [
+            (0x3B82F6, 0xDBEAFE), (0xEF4444, 0xFEE2E2), (0x10B981, 0xD1FAE5),
+            (0xF59E0B, 0xFEF3C7), (0x8B5CF6, 0xEDE9FE), (0xEC4899, 0xFCE7F3),
+            (0x06B6D4, 0xCFFAFE), (0x84CC16, 0xECFCCB),
+        ]
+        egg_primary, egg_secondary = palette[color_hash % len(palette)]
+        mod_ir.lang_entries.setdefault(f"item.{mod_ir.mod_id}.{ent_path}_spawn_egg", f"{display_name} Spawn Egg")
+
         mod_ir.entities.append(
             EntityIR(
                 id=ent_path,
@@ -324,6 +334,9 @@ def convert_entities(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
                 scale=max(0.1, scale),
                 navigation=navigation,  # type: ignore[arg-type]
                 is_hostile=is_hostile,
+                is_rideable=is_rideable,
+                egg_primary_color=egg_primary,
+                egg_secondary_color=egg_secondary,
                 goals=goals,
                 geometry=geom_ir,
                 texture_rel_path=tex_rel_path,
@@ -336,3 +349,24 @@ def convert_entities(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
                 unsupported_components=unsupported,
             )
         )
+
+    # Validate & auto-link placement items after all entities are registered
+    entity_ids = {e.id for e in mod_ir.entities}
+    block_ids = {b.id for b in mod_ir.blocks}
+    for item in mod_ir.items:
+        if item.places_entity_id and item.places_entity_id not in entity_ids:
+            item.places_entity_id = None
+        if item.places_block_id and item.places_block_id not in block_ids:
+            item.places_block_id = None
+        if (
+            not item.places_entity_id
+            and not item.places_block_id
+            and item.item_kind == "basic"
+            and item.id in entity_ids
+        ):
+            item.places_entity_id = item.id
+        if item.places_entity_id or item.places_block_id:
+            item.requires_custom_class = True
+        else:
+            item.requires_custom_class = bool(item.lore) or item.has_custom_use
+

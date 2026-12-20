@@ -130,6 +130,7 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
     block_fields: List[str] = []
     item_fields: List[str] = []
     entity_fields: List[str] = []
+    spawn_egg_fields: List[str] = []
     tab_entries: List[str] = []
     mod_bus_lines: List[str] = []
     attr_lines: List[str] = []
@@ -167,7 +168,9 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
             })
         if i.item_kind == "food" or i.food_nutrition > 0:
             imports.add("net.minecraft.world.food.FoodProperties")
-        ctor = generate_item_ctor_expr(i, pkg, adapter)
+        if i.rarity:
+            imports.add("net.minecraft.world.item.Rarity")
+        ctor = generate_item_ctor_expr(i, pkg, adapter, ref_suffix=".get()")
         item_fields.append(
             f'    public static final DeferredItem<Item> {const} = ITEMS.register("{i.id}", () -> {ctor});'
         )
@@ -177,6 +180,7 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
         imports.update({
             "net.minecraft.world.entity.EntityType",
             "net.minecraft.world.entity.MobCategory",
+            "net.neoforged.neoforge.common.DeferredSpawnEggItem",
             "net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent",
         })
         entity_reg = f'    public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);'
@@ -189,6 +193,11 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
                 f'        () -> EntityType.Builder.of({e.class_name}::new, MobCategory.{e.mob_category})\n'
                 f'            .sized({e.width:.2f}F, {e.height:.2f}F).build("{e.id}"));'
             )
+            spawn_egg_fields.append(
+                f'    public static final DeferredItem<Item> {const}_SPAWN_EGG = ITEMS.register("{e.id}_spawn_egg",\n'
+                f'        () -> new DeferredSpawnEggItem({const}_ENTITY, 0x{e.egg_primary_color:06X}, 0x{e.egg_secondary_color:06X}, new Item.Properties()));'
+            )
+            tab_entries.append(f"                output.accept({const}_SPAWN_EGG.get());")
             attr_lines.append(
                 f"        event.put({const}_ENTITY.get(), {e.class_name}.createAttributes().build());"
             )
@@ -329,8 +338,9 @@ public class {mod_ir.main_class_name} {{
     public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);
 
 {tick_field}{chr(10).join(block_fields)}
-{chr(10).join(item_fields)}
 {chr(10).join(entity_fields)}
+{chr(10).join(item_fields)}
+{chr(10).join(spawn_egg_fields)}
 {tab_block}
 
     public {mod_ir.main_class_name}(IEventBus modEventBus) {{

@@ -155,6 +155,7 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
     block_item_fields: List[str] = []
     item_fields: List[str] = []
     entity_fields: List[str] = []
+    spawn_egg_fields: List[str] = []
     tab_entries: List[str] = []
     init_lines: List[str] = []
 
@@ -190,6 +191,8 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
             })
         if i.item_kind == "food" or i.food_nutrition > 0:
             imports.add("net.minecraft.world.food.FoodProperties")
+        if i.rarity:
+            imports.add("net.minecraft.world.item.Rarity")
         ctor = generate_item_ctor_expr(i, pkg, adapter)
         item_fields.append(
             f'    public static final Item {const} = Registry.register(BuiltInRegistries.ITEM, id("{i.id}"), {ctor});'
@@ -201,6 +204,7 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
             "net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry",
             "net.minecraft.world.entity.EntityType",
             "net.minecraft.world.entity.MobCategory",
+            "net.minecraft.world.item.SpawnEggItem",
         })
         for e in mod_ir.entities:
             const = e.id.upper()
@@ -213,6 +217,13 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
                 f'            .build("{e.id}")\n'
                 f'    );'
             )
+            spawn_egg_fields.append(
+                f'    public static final Item {const}_SPAWN_EGG = Registry.register(\n'
+                f'        BuiltInRegistries.ITEM, id("{e.id}_spawn_egg"),\n'
+                f'        new SpawnEggItem({const}_ENTITY, 0x{e.egg_primary_color:06X}, 0x{e.egg_secondary_color:06X}, new Item.Properties())\n'
+                f'    );'
+            )
+            tab_entries.append(f"            output.accept({const}_SPAWN_EGG);")
             init_lines.append(
                 f"        FabricDefaultAttributeRegistry.register({const}_ENTITY, {e.class_name}.createAttributes());"
             )
@@ -326,8 +337,9 @@ def _gen_main_class(mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
     fields_sections = "\n\n".join(
         section for section in (
             "\n".join(block_fields + block_item_fields),
-            "\n".join(item_fields),
             "\n".join(entity_fields),
+            "\n".join(item_fields),
+            "\n".join(spawn_egg_fields),
             tab_block,
         ) if section.strip()
     )

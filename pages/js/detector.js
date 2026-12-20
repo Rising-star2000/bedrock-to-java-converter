@@ -7,6 +7,7 @@ export const SUPPORTED_ITEM_COMPONENTS = new Set([
   "minecraft:max_stack_size", "minecraft:durability", "minecraft:food",
   "minecraft:damage", "minecraft:digger", "minecraft:wearable",
   "minecraft:armor", "minecraft:hand_equipped", "minecraft:foil", "minecraft:glint",
+  "minecraft:rarity", "minecraft:entity_placer", "minecraft:block_placer",
 ]);
 
 export const PARTIAL_ITEM_COMPONENTS = {
@@ -50,7 +51,7 @@ export const SUPPORTED_ENTITY_COMPONENTS = new Set([
 ]);
 
 export const PARTIAL_ENTITY_COMPONENTS = {
-  "minecraft:rideable": "Rideable behavior requires custom AbstractHorse/Mount implementation",
+  "minecraft:rideable": "Right-click riding/sitting enabled via mobInteract(); custom seat offsets need review",
   "minecraft:tameable": "Requires TamableAnimal subclass review",
   "minecraft:spell_effects": "Custom effect application noted in report",
   "minecraft:shooter": "RangedAttackGoal template note emitted",

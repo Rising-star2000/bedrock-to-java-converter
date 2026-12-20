@@ -45,6 +45,7 @@ function itemPropsExpr(item, adapter) {
   const parts = ["new Item.Properties()"];
   if (item.durability > 0) parts.push(`.durability(${item.durability})`);
   else if (item.maxStackSize !== 64) parts.push(`.stacksTo(${Math.max(1, Math.min(64, item.maxStackSize))})`);
+  if (item.rarity) parts.push(`.rarity(Rarity.${item.rarity})`);
   if (item.itemKind === "food" || item.foodNutrition > 0) {
     const always = item.alwaysEdible ? ".alwaysEdible()" : "";
     parts.push(`.food(new FoodProperties.Builder().nutrition(${item.foodNutrition}).${adapter.foodSaturationMethod}(${item.foodSaturation.toFixed(2)}F)${always}.build())`);
@@ -52,9 +53,14 @@ function itemPropsExpr(item, adapter) {
   return parts.join("");
 }
 
-function itemCtorExpr(item, adapter) {
+function itemCtorExpr(item, adapter, refSuffix = "") {
   const props = itemPropsExpr(item, adapter);
-  if (item.requiresCustomClass) return `new ${item.className}(${props})`;
+  if (item.requiresCustomClass) {
+    let extraArgs = "";
+    if (item.placesEntityId) extraArgs = `, () -> ${item.placesEntityId.toUpperCase()}_ENTITY${refSuffix}`;
+    else if (item.placesBlockId) extraArgs = `, () -> ${item.placesBlockId.toUpperCase()}_BLOCK${refSuffix}`;
+    return `new ${item.className}(${props}${extraArgs})`;
+  }
   const is121 = adapter.mcVersion.startsWith("1.21");
   if (item.itemKind === "sword") {
     const bonus = item.damage > 3 ? Math.max(1, Math.round(item.damage - 3)) : 3;
@@ -84,6 +90,90 @@ function blockPropsExpr(block) {
 }
 
 function genCustomItemClass(item, modIr, adapter) {
+  const imports = new Set([
+    "java.util.List",
+    "net.minecraft.network.chat.Component",
+    "net.minecraft.world.InteractionHand",
+    "net.minecraft.world.InteractionResultHolder",
+    "net.minecraft.world.entity.player.Player",
+    "net.minecraft.world.item.Item",
+    "net.minecraft.world.item.ItemStack",
+    "net.minecraft.world.item.TooltipFlag",
+    "net.minecraft.world.level.Level",
+  ]);
+  const fields = [];
+  let ctorSig = "Properties properties";
+  let ctorBody = "        super(properties);";
+  let extraMethods = "";
+
+  if (item.placesEntityId) {
+    [
+      "java.util.function.Supplier",
+      "net.minecraft.core.BlockPos",
+      "net.minecraft.server.level.ServerLevel",
+      "net.minecraft.world.InteractionResult",
+      "net.minecraft.world.entity.Entity",
+      "net.minecraft.world.entity.EntityType",
+      "net.minecraft.world.entity.Mob",
+      "net.minecraft.world.item.context.UseOnContext",
+    ].forEach((i) => imports.add(i));
+    fields.push("    private final Supplier<EntityType<? extends Mob>> entityTypeSupplier;");
+    ctorSig = "Properties properties, Supplier<EntityType<? extends Mob>> entityTypeSupplier";
+    ctorBody = "        super(properties);\n        this.entityTypeSupplier = entityTypeSupplier;";
+    extraMethods += `
+    @Override
+    public InteractionResult useOn(UseOnContext context) {
+        Level level = context.getLevel();
+        if (!(level instanceof ServerLevel serverLevel)) {
+            return InteractionResult.SUCCESS;
+        }
+        BlockPos pos = context.getClickedPos();
+        BlockPos spawnPos = level.getBlockState(pos).canBeReplaced() ? pos : pos.relative(context.getClickedFace());
+        Entity entity = this.entityTypeSupplier.get().create(serverLevel);
+        if (entity != null) {
+            Player player = context.getPlayer();
+            float yaw = player != null ? player.getYRot() + 180.0F : 0.0F;
+            entity.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D, yaw, 0.0F);
+            serverLevel.addFreshEntity(entity);
+            if (player == null || !player.getAbilities().instabuild) {
+                context.getItemInHand().shrink(1);
+            }
+        }
+        return InteractionResult.CONSUME;
+    }
+`;
+  } else if (item.placesBlockId) {
+    [
+      "java.util.function.Supplier",
+      "net.minecraft.core.BlockPos",
+      "net.minecraft.world.InteractionResult",
+      "net.minecraft.world.item.context.UseOnContext",
+      "net.minecraft.world.level.block.Block",
+    ].forEach((i) => imports.add(i));
+    fields.push("    private final Supplier<Block> blockSupplier;");
+    ctorSig = "Properties properties, Supplier<Block> blockSupplier";
+    ctorBody = "        super(properties);\n        this.blockSupplier = blockSupplier;";
+    extraMethods += `
+    @Override
+    public InteractionResult useOn(UseOnContext context) {
+        Level level = context.getLevel();
+        BlockPos pos = context.getClickedPos();
+        BlockPos targetPos = level.getBlockState(pos).canBeReplaced() ? pos : pos.relative(context.getClickedFace());
+        if (!level.getBlockState(targetPos).canBeReplaced()) {
+            return InteractionResult.PASS;
+        }
+        if (!level.isClientSide()) {
+            level.setBlock(targetPos, this.blockSupplier.get().defaultBlockState(), 3);
+            Player player = context.getPlayer();
+            if (player == null || !player.getAbilities().instabuild) {
+                context.getItemInHand().shrink(1);
+            }
+        }
+        return InteractionResult.sidedSuccess(level.isClientSide());
+    }
+`;
+  }
+
   const loreLines = item.lore.map((l) => `        tooltipComponents.add(Component.literal("${escJava(l)}"));`).join("\n");
   const tooltip = item.lore.length
     ? (adapter.mcVersion.startsWith("1.21")
@@ -93,7 +183,9 @@ function genCustomItemClass(item, modIr, adapter) {
   const useMethod = item.hasCustomUse
     ? `\n    @Override\n    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand usedHand) {\n        // TODO: Reconstructed from Bedrock minecraft:on_use / custom_components.\n        return InteractionResultHolder.sidedSuccess(player.getItemInHand(usedHand), level.isClientSide());\n    }\n`
     : "";
-  return `package ${modIr.packageName}.item;\n\nimport java.util.List;\nimport net.minecraft.network.chat.Component;\nimport net.minecraft.world.InteractionHand;\nimport net.minecraft.world.InteractionResultHolder;\nimport net.minecraft.world.entity.player.Player;\nimport net.minecraft.world.item.Item;\nimport net.minecraft.world.item.ItemStack;\nimport net.minecraft.world.item.TooltipFlag;\nimport net.minecraft.world.level.Level;\n\npublic class ${item.className} extends Item {\n    public ${item.className}(Properties properties) {\n        super(properties);\n    }\n\n${tooltip}${useMethod}}\n`;
+  const importsBlock = [...imports].sort().map((i) => `import ${i};`).join("\n");
+  const fieldsBlock = fields.length ? `${fields.join("\n")}\n\n` : "";
+  return `package ${modIr.packageName}.item;\n\n${importsBlock}\n\npublic class ${item.className} extends Item {\n${fieldsBlock}    public ${item.className}(${ctorSig}) {\n${ctorBody}\n    }\n\n${extraMethods}${tooltip}${useMethod}}\n`;
 }
 
 function genCustomBlockClass(block, modIr, adapter) {
@@ -159,10 +251,16 @@ function genEntityClass(e, modIr) {
   const navMethod = e.navigation === "fly"
     ? "\n    @Override\n    protected PathNavigation createNavigation(Level level) { return new FlyingPathNavigation(this, level); }\n"
     : (e.navigation === "swim" ? "\n    @Override\n    protected PathNavigation createNavigation(Level level) { return new WaterBoundPathNavigation(this, level); }\n" : "");
+  const rideImp = e.isRideable
+    ? "import net.minecraft.world.InteractionHand;\nimport net.minecraft.world.InteractionResult;\n"
+    : "";
+  const rideMethod = e.isRideable
+    ? `\n    @Override\n    protected InteractionResult mobInteract(Player player, InteractionHand hand) {\n        if (!this.level().isClientSide() && !player.isSecondaryUseActive()) {\n            player.startRiding(this);\n        }\n        return InteractionResult.sidedSuccess(this.level().isClientSide());\n    }\n`
+    : "";
   const attrBase = e.baseClass === "Monster" ? "Monster.createMonsterAttributes()" : "Mob.createMobAttributes()";
   const atk = (e.attackDamage > 0 || e.baseClass === "Monster") ? `            .add(Attributes.ATTACK_DAMAGE, ${e.attackDamage.toFixed(2)}D)\n` : "";
 
-  return `package ${modIr.packageName}.entity;\n\nimport net.minecraft.world.entity.EntityType;\nimport net.minecraft.world.entity.Mob;\nimport net.minecraft.world.entity.ai.attributes.AttributeSupplier;\nimport net.minecraft.world.entity.ai.attributes.Attributes;\nimport net.minecraft.world.entity.ai.goal.AvoidEntityGoal;\nimport net.minecraft.world.entity.ai.goal.FloatGoal;\nimport net.minecraft.world.entity.ai.goal.LeapAtTargetGoal;\nimport net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;\nimport net.minecraft.world.entity.ai.goal.MeleeAttackGoal;\nimport net.minecraft.world.entity.ai.goal.PanicGoal;\nimport net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;\nimport net.minecraft.world.entity.ai.goal.TemptGoal;\nimport net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;\nimport net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;\nimport net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;\n${navImp}import ${baseImp};\nimport net.minecraft.world.entity.player.Player;\nimport net.minecraft.world.item.Items;\nimport net.minecraft.world.level.Level;\n\npublic class ${e.className} extends ${e.baseClass} {\n    public ${e.className}(EntityType<? extends ${e.baseClass}> entityType, Level level) {\n        super(entityType, level);\n    }\n\n    @Override\n    protected void registerGoals() {\n${[...goals, ...targets].join("\n")}\n    }\n${navMethod}\n    public static AttributeSupplier.Builder createAttributes() {\n        return ${attrBase}\n            .add(Attributes.MAX_HEALTH, ${e.maxHealth.toFixed(2)}D)\n            .add(Attributes.MOVEMENT_SPEED, ${e.movementSpeed.toFixed(3)}D)\n${atk}            .add(Attributes.FOLLOW_RANGE, ${e.followRange.toFixed(2)}D)\n            .add(Attributes.KNOCKBACK_RESISTANCE, ${e.knockbackResistance.toFixed(2)}D);\n    }\n}\n`;
+  return `package ${modIr.packageName}.entity;\n\nimport net.minecraft.world.entity.EntityType;\nimport net.minecraft.world.entity.Mob;\nimport net.minecraft.world.entity.ai.attributes.AttributeSupplier;\nimport net.minecraft.world.entity.ai.attributes.Attributes;\nimport net.minecraft.world.entity.ai.goal.AvoidEntityGoal;\nimport net.minecraft.world.entity.ai.goal.FloatGoal;\nimport net.minecraft.world.entity.ai.goal.LeapAtTargetGoal;\nimport net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;\nimport net.minecraft.world.entity.ai.goal.MeleeAttackGoal;\nimport net.minecraft.world.entity.ai.goal.PanicGoal;\nimport net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;\nimport net.minecraft.world.entity.ai.goal.TemptGoal;\nimport net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;\nimport net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;\nimport net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;\n${navImp}${rideImp}import ${baseImp};\nimport net.minecraft.world.entity.player.Player;\nimport net.minecraft.world.item.Items;\nimport net.minecraft.world.level.Level;\n\npublic class ${e.className} extends ${e.baseClass} {\n    public ${e.className}(EntityType<? extends ${e.baseClass}> entityType, Level level) {\n        super(entityType, level);\n    }\n\n    @Override\n    protected void registerGoals() {\n${[...goals, ...targets].join("\n")}\n    }\n${navMethod}${rideMethod}\n    public static AttributeSupplier.Builder createAttributes() {\n        return ${attrBase}\n            .add(Attributes.MAX_HEALTH, ${e.maxHealth.toFixed(2)}D)\n            .add(Attributes.MOVEMENT_SPEED, ${e.movementSpeed.toFixed(3)}D)\n${atk}            .add(Attributes.FOLLOW_RANGE, ${e.followRange.toFixed(2)}D)\n            .add(Attributes.KNOCKBACK_RESISTANCE, ${e.knockbackResistance.toFixed(2)}D);\n    }\n}\n`;
 }
 
 function genEntityModelClass(e, modIr, adapter) {
@@ -300,6 +398,7 @@ function genCommonFiles(files, modIr, adapter) {
     files.set(`${javaRoot}/entity/${e.className}.java`, genEntityClass(e, modIr));
     files.set(`${javaRoot}/client/model/${e.modelClassName}.java`, genEntityModelClass(e, modIr, adapter));
     files.set(`${javaRoot}/client/renderer/${e.rendererClassName}.java`, genEntityRendererClass(e, modIr, adapter));
+    files.set(`${assetsRoot}/models/item/${e.id}_spawn_egg.json`, jsonStr({ parent: "minecraft:item/template_spawn_egg" }));
   }
 
   if (modIr.scriptHandlers.length) files.set(`${javaRoot}/ModScriptEvents.java`, genScriptEventsClass(modIr));
@@ -381,6 +480,7 @@ function addItemImports(item, pkg, imports) {
   }
   if (item.itemKind === "armor") { imports.add("net.minecraft.world.item.ArmorItem"); imports.add("net.minecraft.world.item.ArmorMaterials"); }
   if (item.itemKind === "food" || item.foodNutrition > 0) imports.add("net.minecraft.world.food.FoodProperties");
+  if (item.rarity) imports.add("net.minecraft.world.item.Rarity");
 }
 
 function generateFabricFiles(files, modIr, adapter) {
@@ -404,7 +504,7 @@ function generateFabricFiles(files, modIr, adapter) {
     "net.minecraft.world.level.block.SoundType", "net.minecraft.world.level.block.state.BlockBehaviour",
     "net.minecraft.world.level.material.MapColor", "org.slf4j.Logger", "org.slf4j.LoggerFactory",
   ]);
-  const bFields = [], iFields = [], eFields = [], tab = [], init = [];
+  const bFields = [], iFields = [], eFields = [], eggFields = [], tab = [], init = [];
   for (const b of modIr.blocks) {
     const c = b.id.toUpperCase();
     if (b.requiresCustomClass) imports.add(`${pkg}.block.${b.className}`);
@@ -421,10 +521,15 @@ function generateFabricFiles(files, modIr, adapter) {
     imports.add("net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry");
     imports.add("net.minecraft.world.entity.EntityType");
     imports.add("net.minecraft.world.entity.MobCategory");
+    imports.add("net.minecraft.world.item.SpawnEggItem");
     for (const e of modIr.entities) {
       const c = e.id.toUpperCase();
+      const pCol = (e.eggPrimaryColor ?? 0x3B82F6).toString(16).padStart(6, "0").toUpperCase();
+      const sCol = (e.eggSecondaryColor ?? 0xE2E8F0).toString(16).padStart(6, "0").toUpperCase();
       imports.add(`${pkg}.entity.${e.className}`);
       eFields.push(`    public static final EntityType<${e.className}> ${c}_ENTITY = Registry.register(BuiltInRegistries.ENTITY_TYPE, id("${e.id}"), EntityType.Builder.of(${e.className}::new, MobCategory.${e.mobCategory}).sized(${e.width.toFixed(2)}F, ${e.height.toFixed(2)}F).build("${e.id}"));`);
+      eggFields.push(`    public static final Item ${c}_SPAWN_EGG = Registry.register(BuiltInRegistries.ITEM, id("${e.id}_spawn_egg"), new SpawnEggItem(${c}_ENTITY, 0x${pCol}, 0x${sCol}, new Item.Properties()));`);
+      tab.push(`            output.accept(${c}_SPAWN_EGG);`);
       init.push(`        FabricDefaultAttributeRegistry.register(${c}_ENTITY, ${e.className}.createAttributes());`);
       if (e.spawnRule) {
         imports.add("net.fabricmc.fabric.api.biome.v1.BiomeModifications");
@@ -473,7 +578,7 @@ function generateFabricFiles(files, modIr, adapter) {
     }
   }
   const icon = modIr.items.length ? `new ItemStack(${modIr.items[0].id.toUpperCase()})` : (modIr.blocks.length ? `new ItemStack(${modIr.blocks[0].id.toUpperCase()}_ITEM)` : "new ItemStack(Items.GRASS_BLOCK)");
-  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\npublic class ${modIr.mainClassName} implements ModInitializer {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);\n\n${bFields.join("\n")}\n${iFields.join("\n")}\n${eFields.join("\n")}\n    public static final CreativeModeTab MOD_TAB = Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main_tab"), CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0).title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((parameters, output) -> {\n${tab.join("\n")}\n    }).build());\n\n    @Override\n    public void onInitialize() {\n${init.join("\n")}\n        LOGGER.info("Loaded converted Bedrock addon: {} ({})", "${escJava(modIr.displayName)}", MOD_ID);\n    }\n\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
+  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\npublic class ${modIr.mainClassName} implements ModInitializer {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);\n\n${bFields.join("\n")}\n${eFields.join("\n")}\n${iFields.join("\n")}\n${eggFields.join("\n")}\n    public static final CreativeModeTab MOD_TAB = Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, id("main_tab"), CreativeModeTab.builder(CreativeModeTab.Row.TOP, 0).title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((parameters, output) -> {\n${tab.join("\n")}\n    }).build());\n\n    @Override\n    public void onInitialize() {\n${init.join("\n")}\n        LOGGER.info("Loaded converted Bedrock addon: {} ({})", "${escJava(modIr.displayName)}", MOD_ID);\n    }\n\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
 
   const cImp = new Set(["net.fabricmc.api.ClientModInitializer"]);
   const cBody = [];
@@ -514,7 +619,7 @@ function generateNeoforgeFiles(files, modIr, adapter) {
     "net.neoforged.neoforge.registries.DeferredBlock", "net.neoforged.neoforge.registries.DeferredHolder",
     "net.neoforged.neoforge.registries.DeferredItem", "net.neoforged.neoforge.registries.DeferredRegister", "org.slf4j.Logger",
   ]);
-  const bFields = [], iFields = [], eFields = [], tab = [], modBus = [], attr = [], gameMethods = [];
+  const bFields = [], iFields = [], eFields = [], eggFields = [], tab = [], modBus = [], attr = [], gameMethods = [];
   for (const b of modIr.blocks) {
     const c = b.id.toUpperCase();
     if (b.requiresCustomClass) { imports.add(`${pkg}.block.${b.className}`); bFields.push(`    public static final DeferredBlock<Block> ${c}_BLOCK = BLOCKS.register("${b.id}", () -> new ${b.className}(${blockPropsExpr(b)}));`); }
@@ -524,17 +629,22 @@ function generateNeoforgeFiles(files, modIr, adapter) {
   }
   for (const i of modIr.items) {
     addItemImports(i, pkg, imports);
-    iFields.push(`    public static final DeferredItem<Item> ${i.id.toUpperCase()} = ITEMS.register("${i.id}", () -> ${itemCtorExpr(i, adapter)});`);
+    iFields.push(`    public static final DeferredItem<Item> ${i.id.toUpperCase()} = ITEMS.register("${i.id}", () -> ${itemCtorExpr(i, adapter, ".get()")});`);
     tab.push(`                output.accept(${i.id.toUpperCase()}.get());`);
   }
   if (modIr.entities.length) {
     imports.add("net.minecraft.world.entity.EntityType"); imports.add("net.minecraft.world.entity.MobCategory");
+    imports.add("net.neoforged.neoforge.common.DeferredSpawnEggItem");
     imports.add("net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent");
     eFields.push("    public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, MOD_ID);");
     for (const e of modIr.entities) {
       const c = e.id.toUpperCase();
+      const pCol = (e.eggPrimaryColor ?? 0x3B82F6).toString(16).padStart(6, "0").toUpperCase();
+      const sCol = (e.eggSecondaryColor ?? 0xE2E8F0).toString(16).padStart(6, "0").toUpperCase();
       imports.add(`${pkg}.entity.${e.className}`);
       eFields.push(`    public static final DeferredHolder<EntityType<?>, EntityType<${e.className}>> ${c}_ENTITY = ENTITIES.register("${e.id}", () -> EntityType.Builder.of(${e.className}::new, MobCategory.${e.mobCategory}).sized(${e.width.toFixed(2)}F, ${e.height.toFixed(2)}F).build("${e.id}"));`);
+      eggFields.push(`    public static final DeferredItem<Item> ${c}_SPAWN_EGG = ITEMS.register("${e.id}_spawn_egg", () -> new DeferredSpawnEggItem(${c}_ENTITY, 0x${pCol}, 0x${sCol}, new Item.Properties()));`);
+      tab.push(`                output.accept(${c}_SPAWN_EGG.get());`);
       attr.push(`        event.put(${c}_ENTITY.get(), ${e.className}.createAttributes().build());`);
       if (e.spawnRule) {
         files.set(`src/main/resources/data/${modIr.modId}/neoforge/biome_modifier/${e.id}_spawn.json`, jsonStr({
@@ -554,7 +664,7 @@ function generateNeoforgeFiles(files, modIr, adapter) {
     }
   }
   const icon = modIr.items.length ? `${modIr.items[0].id.toUpperCase()}.get().getDefaultInstance()` : "Items.GRASS_BLOCK.getDefaultInstance()";
-  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\n@Mod(${modIr.mainClassName}.MOD_ID)\npublic class ${modIr.mainClassName} {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LogUtils.getLogger();\n    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);\n    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);\n    public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);\n${bFields.join("\n")}\n${iFields.join("\n")}\n${eFields.join("\n")}\n    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> MOD_TAB = CREATIVE_MODE_TABS.register("main_tab", () -> CreativeModeTab.builder().title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((p, output) -> {\n${tab.join("\n")}\n    }).build());\n    public ${modIr.mainClassName}(IEventBus modEventBus) {\n        BLOCKS.register(modEventBus); ITEMS.register(modEventBus); CREATIVE_MODE_TABS.register(modEventBus);\n${modBus.join("\n")}\n    }\n${attr.length ? `    private void registerAttributes(EntityAttributeCreationEvent event) {\n${attr.join("\n")}\n    }\n` : ""}${gameMethods.join("\n\n")}\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
+  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\n@Mod(${modIr.mainClassName}.MOD_ID)\npublic class ${modIr.mainClassName} {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LogUtils.getLogger();\n    public static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);\n    public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);\n    public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);\n${bFields.join("\n")}\n${eFields.join("\n")}\n${iFields.join("\n")}\n${eggFields.join("\n")}\n    public static final DeferredHolder<CreativeModeTab, CreativeModeTab> MOD_TAB = CREATIVE_MODE_TABS.register("main_tab", () -> CreativeModeTab.builder().title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((p, output) -> {\n${tab.join("\n")}\n    }).build());\n    public ${modIr.mainClassName}(IEventBus modEventBus) {\n        BLOCKS.register(modEventBus); ITEMS.register(modEventBus); CREATIVE_MODE_TABS.register(modEventBus);\n${modBus.join("\n")}\n    }\n${attr.length ? `    private void registerAttributes(EntityAttributeCreationEvent event) {\n${attr.join("\n")}\n    }\n` : ""}${gameMethods.join("\n\n")}\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
   const cLayers = modIr.entities.map((e) => `        event.registerLayerDefinition(${e.modelClassName}.LAYER_LOCATION, ${e.modelClassName}::createBodyLayer);`).join("\n");
   const cRends = modIr.entities.map((e) => `        event.registerEntityRenderer(${modIr.mainClassName}.${e.id.toUpperCase()}_ENTITY.get(), ${e.rendererClassName}::new);`).join("\n");
   const cImports = modIr.entities.flatMap((e) => [`import ${pkg}.client.model.${e.modelClassName};`, `import ${pkg}.client.renderer.${e.rendererClassName};`]).join("\n");
@@ -579,7 +689,7 @@ function generateForgeFiles(files, modIr, adapter) {
     "net.minecraftforge.registries.DeferredRegister", "net.minecraftforge.registries.ForgeRegistries",
     "net.minecraftforge.registries.RegistryObject", "org.slf4j.Logger",
   ]);
-  const bFields = [], iFields = [], eFields = [], tab = [], modBus = [], attr = [];
+  const bFields = [], iFields = [], eFields = [], eggFields = [], tab = [], modBus = [], attr = [];
   for (const b of modIr.blocks) {
     const c = b.id.toUpperCase();
     if (b.requiresCustomClass) imports.add(`${pkg}.block.${b.className}`);
@@ -589,17 +699,22 @@ function generateForgeFiles(files, modIr, adapter) {
   }
   for (const i of modIr.items) {
     addItemImports(i, pkg, imports);
-    iFields.push(`    public static final RegistryObject<Item> ${i.id.toUpperCase()} = ITEMS.register("${i.id}", () -> ${itemCtorExpr(i, adapter)});`);
+    iFields.push(`    public static final RegistryObject<Item> ${i.id.toUpperCase()} = ITEMS.register("${i.id}", () -> ${itemCtorExpr(i, adapter, ".get()")});`);
     tab.push(`                output.accept(${i.id.toUpperCase()}.get());`);
   }
   if (modIr.entities.length) {
     imports.add("net.minecraft.world.entity.EntityType"); imports.add("net.minecraft.world.entity.MobCategory");
+    imports.add("net.minecraftforge.common.ForgeSpawnEggItem");
     imports.add("net.minecraftforge.event.entity.EntityAttributeCreationEvent");
     eFields.push("    public static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, MOD_ID);");
     for (const e of modIr.entities) {
       const c = e.id.toUpperCase();
+      const pCol = (e.eggPrimaryColor ?? 0x3B82F6).toString(16).padStart(6, "0").toUpperCase();
+      const sCol = (e.eggSecondaryColor ?? 0xE2E8F0).toString(16).padStart(6, "0").toUpperCase();
       imports.add(`${pkg}.entity.${e.className}`);
       eFields.push(`    public static final RegistryObject<EntityType<${e.className}>> ${c}_ENTITY = ENTITIES.register("${e.id}", () -> EntityType.Builder.of(${e.className}::new, MobCategory.${e.mobCategory}).sized(${e.width.toFixed(2)}F, ${e.height.toFixed(2)}F).build("${e.id}"));`);
+      eggFields.push(`    public static final RegistryObject<Item> ${c}_SPAWN_EGG = ITEMS.register("${e.id}_spawn_egg", () -> new ForgeSpawnEggItem(${c}_ENTITY, 0x${pCol}, 0x${sCol}, new Item.Properties()));`);
+      tab.push(`                output.accept(${c}_SPAWN_EGG.get());`);
       attr.push(`        event.put(${c}_ENTITY.get(), ${e.className}.createAttributes().build());`);
       if (e.spawnRule) {
         files.set(`src/main/resources/data/${modIr.modId}/forge/biome_modifier/${e.id}_spawn.json`, jsonStr({
@@ -611,7 +726,7 @@ function generateForgeFiles(files, modIr, adapter) {
     modBus.push("        ENTITIES.register(modEventBus);", "        modEventBus.addListener(this::registerAttributes);");
   }
   const icon = modIr.items.length ? `${modIr.items[0].id.toUpperCase()}.get().getDefaultInstance()` : "Items.GRASS_BLOCK.getDefaultInstance()";
-  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\n@Mod(${modIr.mainClassName}.MOD_ID)\npublic class ${modIr.mainClassName} {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LogUtils.getLogger();\n    public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, MOD_ID);\n    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);\n    public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);\n${bFields.join("\n")}\n${iFields.join("\n")}\n${eFields.join("\n")}\n    public static final RegistryObject<CreativeModeTab> MOD_TAB = CREATIVE_MODE_TABS.register("main_tab", () -> CreativeModeTab.builder().title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((p, output) -> {\n${tab.join("\n")}\n    }).build());\n    public ${modIr.mainClassName}(FMLJavaModLoadingContext context) {\n        IEventBus modEventBus = context.getModEventBus();\n        BLOCKS.register(modEventBus); ITEMS.register(modEventBus); CREATIVE_MODE_TABS.register(modEventBus);\n${modBus.join("\n")}\n    }\n${attr.length ? `    private void registerAttributes(EntityAttributeCreationEvent event) {\n${attr.join("\n")}\n    }\n` : ""}\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
+  files.set(`${javaRoot}/${modIr.mainClassName}.java`, `package ${pkg};\n\n${[...imports].sort().map((i) => `import ${i};`).join("\n")}\n\n@Mod(${modIr.mainClassName}.MOD_ID)\npublic class ${modIr.mainClassName} {\n    public static final String MOD_ID = "${modIr.modId}";\n    public static final Logger LOGGER = LogUtils.getLogger();\n    public static final DeferredRegister<Block> BLOCKS = DeferredRegister.create(ForgeRegistries.BLOCKS, MOD_ID);\n    public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);\n    public static final DeferredRegister<CreativeModeTab> CREATIVE_MODE_TABS = DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MOD_ID);\n${bFields.join("\n")}\n${eFields.join("\n")}\n${iFields.join("\n")}\n${eggFields.join("\n")}\n    public static final RegistryObject<CreativeModeTab> MOD_TAB = CREATIVE_MODE_TABS.register("main_tab", () -> CreativeModeTab.builder().title(Component.translatable("itemGroup.${modIr.modId}")).icon(() -> ${icon}).displayItems((p, output) -> {\n${tab.join("\n")}\n    }).build());\n    public ${modIr.mainClassName}(FMLJavaModLoadingContext context) {\n        IEventBus modEventBus = context.getModEventBus();\n        BLOCKS.register(modEventBus); ITEMS.register(modEventBus); CREATIVE_MODE_TABS.register(modEventBus);\n${modBus.join("\n")}\n    }\n${attr.length ? `    private void registerAttributes(EntityAttributeCreationEvent event) {\n${attr.join("\n")}\n    }\n` : ""}\n    public static ResourceLocation id(String path) { return ${adapter.rlExpr("MOD_ID", "path")}; }\n}\n`);
   const cLayers = modIr.entities.map((e) => `        event.registerLayerDefinition(${e.modelClassName}.LAYER_LOCATION, ${e.modelClassName}::createBodyLayer);`).join("\n");
   const cRends = modIr.entities.map((e) => `        event.registerEntityRenderer(${modIr.mainClassName}.${e.id.toUpperCase()}_ENTITY.get(), ${e.rendererClassName}::new);`).join("\n");
   const cImports = modIr.entities.flatMap((e) => [`import ${pkg}.client.model.${e.modelClassName};`, `import ${pkg}.client.renderer.${e.rendererClassName};`]).join("\n");

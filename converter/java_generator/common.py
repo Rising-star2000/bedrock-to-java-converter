@@ -72,6 +72,9 @@ def generate_item_properties_expr(item: ItemIR, adapter: VersionAdapter) -> str:
     elif item.max_stack_size != 64:
         parts.append(f".stacksTo({max(1, min(64, item.max_stack_size))})")
 
+    if item.rarity:
+        parts.append(f".rarity(Rarity.{item.rarity})")
+
     if item.item_kind == "food" or item.food_nutrition > 0:
         always = ".alwaysEdible()" if item.always_edible else ""
         parts.append(
@@ -81,11 +84,21 @@ def generate_item_properties_expr(item: ItemIR, adapter: VersionAdapter) -> str:
     return "".join(parts)
 
 
-def generate_item_ctor_expr(item: ItemIR, package_name: str, adapter: VersionAdapter) -> str:
+def generate_item_ctor_expr(
+    item: ItemIR,
+    package_name: str,
+    adapter: VersionAdapter,
+    ref_suffix: str = "",
+) -> str:
     """Build Java constructor expression for registering an ItemIR."""
     props = generate_item_properties_expr(item, adapter)
     if item.requires_custom_class:
-        return f"new {item.class_name}({props})"
+        extra_args = ""
+        if item.places_entity_id:
+            extra_args = f", () -> {item.places_entity_id.upper()}_ENTITY{ref_suffix}"
+        elif item.places_block_id:
+            extra_args = f", () -> {item.places_block_id.upper()}_BLOCK{ref_suffix}"
+        return f"new {item.class_name}({props}{extra_args})"
     if item.item_kind == "sword":
         bonus = max(1, int(round(item.damage - 3))) if item.damage > 3 else 3
         if adapter.mc_version.startswith("1.21"):
@@ -131,6 +144,89 @@ def generate_block_properties_expr(block: BlockIR) -> str:
 
 def generate_custom_item_class(item: ItemIR, mod_ir: JavaModIR, adapter: VersionAdapter) -> str:
     pkg = f"{mod_ir.package_name}.item"
+    imports = {
+        "java.util.List",
+        "net.minecraft.network.chat.Component",
+        "net.minecraft.world.InteractionHand",
+        "net.minecraft.world.InteractionResultHolder",
+        "net.minecraft.world.entity.player.Player",
+        "net.minecraft.world.item.Item",
+        "net.minecraft.world.item.ItemStack",
+        "net.minecraft.world.item.TooltipFlag",
+        "net.minecraft.world.level.Level",
+    }
+    fields: List[str] = []
+    ctor_sig = "Properties properties"
+    ctor_body = "        super(properties);"
+    extra_methods = ""
+
+    if item.places_entity_id:
+        imports.update({
+            "java.util.function.Supplier",
+            "net.minecraft.core.BlockPos",
+            "net.minecraft.server.level.ServerLevel",
+            "net.minecraft.world.InteractionResult",
+            "net.minecraft.world.entity.Entity",
+            "net.minecraft.world.entity.EntityType",
+            "net.minecraft.world.entity.Mob",
+            "net.minecraft.world.item.context.UseOnContext",
+        })
+        fields.append("    private final Supplier<EntityType<? extends Mob>> entityTypeSupplier;")
+        ctor_sig = "Properties properties, Supplier<EntityType<? extends Mob>> entityTypeSupplier"
+        ctor_body = "        super(properties);\n        this.entityTypeSupplier = entityTypeSupplier;"
+        extra_methods += (
+            "\n    @Override\n"
+            "    public InteractionResult useOn(UseOnContext context) {\n"
+            "        Level level = context.getLevel();\n"
+            "        if (!(level instanceof ServerLevel serverLevel)) {\n"
+            "            return InteractionResult.SUCCESS;\n"
+            "        }\n"
+            "        BlockPos pos = context.getClickedPos();\n"
+            "        BlockPos spawnPos = level.getBlockState(pos).canBeReplaced() ? pos : pos.relative(context.getClickedFace());\n"
+            "        Entity entity = this.entityTypeSupplier.get().create(serverLevel);\n"
+            "        if (entity != null) {\n"
+            "            Player player = context.getPlayer();\n"
+            "            float yaw = player != null ? player.getYRot() + 180.0F : 0.0F;\n"
+            "            entity.moveTo(spawnPos.getX() + 0.5D, spawnPos.getY(), spawnPos.getZ() + 0.5D, yaw, 0.0F);\n"
+            "            serverLevel.addFreshEntity(entity);\n"
+            "            if (player == null || !player.getAbilities().instabuild) {\n"
+            "                context.getItemInHand().shrink(1);\n"
+            "            }\n"
+            "        }\n"
+            "        return InteractionResult.CONSUME;\n"
+            "    }\n"
+        )
+    elif item.places_block_id:
+        imports.update({
+            "java.util.function.Supplier",
+            "net.minecraft.core.BlockPos",
+            "net.minecraft.world.InteractionResult",
+            "net.minecraft.world.item.context.UseOnContext",
+            "net.minecraft.world.level.block.Block",
+        })
+        fields.append("    private final Supplier<Block> blockSupplier;")
+        ctor_sig = "Properties properties, Supplier<Block> blockSupplier"
+        ctor_body = "        super(properties);\n        this.blockSupplier = blockSupplier;"
+        extra_methods += (
+            "\n    @Override\n"
+            "    public InteractionResult useOn(UseOnContext context) {\n"
+            "        Level level = context.getLevel();\n"
+            "        BlockPos pos = context.getClickedPos();\n"
+            "        BlockPos targetPos = level.getBlockState(pos).canBeReplaced() ? pos : pos.relative(context.getClickedFace());\n"
+            "        if (!level.getBlockState(targetPos).canBeReplaced()) {\n"
+            "            return InteractionResult.PASS;\n"
+            "        }\n"
+            "        if (!level.isClientSide()) {\n"
+            "            level.setBlock(targetPos, this.blockSupplier.get().defaultBlockState(), 3);\n"
+            "            Player player = context.getPlayer();\n"
+            "            if (player == null || !player.getAbilities().instabuild) {\n"
+            "                context.getItemInHand().shrink(1);\n"
+            "            }\n"
+            "        }\n"
+            "        return InteractionResult.sidedSuccess(level.isClientSide());\n"
+            "    }\n"
+        )
+
     lore_lines = "\n".join(
         f'        tooltipComponents.add(Component.literal("{_escape_java_str(line)}"));'
         for line in item.lore
@@ -146,7 +242,7 @@ def generate_custom_item_class(item: ItemIR, mod_ir: JavaModIR, adapter: Version
     else:
         tooltip_method = (
             "    @Override\n"
-            "    public void appendHoverText(ItemStack stack, net.minecraft.world.level.Level level, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {\n"
+            "    public void appendHoverText(ItemStack stack, Level level, List<Component> tooltipComponents, TooltipFlag tooltipFlag) {\n"
             f"{lore_lines}\n"
             "        super.appendHoverText(stack, level, tooltipComponents, tooltipFlag);\n"
             "    }\n"
@@ -163,27 +259,22 @@ def generate_custom_item_class(item: ItemIR, mod_ir: JavaModIR, adapter: Version
             "    }\n"
         )
 
+    imports_block = "\n".join(f"import {i};" for i in sorted(imports))
+    fields_block = ("\n".join(fields) + "\n\n") if fields else ""
+
     return f"""package {pkg};
 
-import java.util.List;
-import net.minecraft.network.chat.Component;
-import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResultHolder;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.level.Level;
+{imports_block}
 
 /**
  * Converted from Bedrock item: {mod_ir.mod_id}:{item.id}
  */
 public class {item.class_name} extends Item {{
-    public {item.class_name}(Properties properties) {{
-        super(properties);
+{fields_block}    public {item.class_name}({ctor_sig}) {{
+{ctor_body}
     }}
 
-{tooltip_method}{use_method}}}
+{extra_methods}{tooltip_method}{use_method}}}
 """
 
 
@@ -357,6 +448,20 @@ def generate_entity_class(entity: EntityIR, mod_ir: JavaModIR) -> str:
             + "\n"
         )
 
+    ride_import = ""
+    ride_method = ""
+    if entity.is_rideable:
+        ride_import = "import net.minecraft.world.InteractionHand;\nimport net.minecraft.world.InteractionResult;\n"
+        ride_method = (
+            "\n    @Override\n"
+            "    protected InteractionResult mobInteract(Player player, InteractionHand hand) {\n"
+            "        if (!this.level().isClientSide() && !player.isSecondaryUseActive()) {\n"
+            "            player.startRiding(this);\n"
+            "        }\n"
+            "        return InteractionResult.sidedSuccess(this.level().isClientSide());\n"
+            "    }\n"
+        )
+
     return f"""package {pkg};
 
 import net.minecraft.world.entity.EntityType;
@@ -374,7 +479,7 @@ import net.minecraft.world.entity.ai.goal.TemptGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
-{nav_import}import {base_import};
+{nav_import}{ride_import}import {base_import};
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -391,7 +496,7 @@ public class {entity.class_name} extends {entity.base_class} {{
     protected void registerGoals() {{
 {goals_body}
     }}
-{nav_line}
+{nav_line}{ride_method}
     public static AttributeSupplier.Builder createAttributes() {{
         return {attr_method}
             .add(Attributes.MAX_HEALTH, {entity.max_health:.2f}D)
@@ -814,12 +919,17 @@ def write_common_sources_and_resources(
                 },
             )
 
-    # 4. Item Models
+    # 4. Item Models & Spawn Egg Models
     for item in mod_ir.items:
         parent = "minecraft:item/handheld" if item.handheld else "minecraft:item/generated"
         write_json(
             assets_root / "models" / "item" / f"{item.id}.json",
             {"parent": parent, "textures": {"layer0": item.texture_path}},
+        )
+    for entity in mod_ir.entities:
+        write_json(
+            assets_root / "models" / "item" / f"{entity.id}_spawn_egg.json",
+            {"parent": "minecraft:item/template_spawn_egg"},
         )
 
     # 5. Recipes & Loot Tables
