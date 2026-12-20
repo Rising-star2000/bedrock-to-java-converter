@@ -180,6 +180,9 @@ class ItemIR:
     has_custom_use: bool = False
     requires_custom_class: bool = False
     handheld: bool = False
+    rarity: str = ""
+    places_entity_id: str | None = None
+    places_block_id: str | None = None
     support_level: SupportLevel = "supported"
     unsupported_components: List[str] = field(default_factory=list)
 
@@ -220,6 +223,9 @@ class EntityIR:
     scale: float = 1.0
     navigation: Literal["walk", "fly", "swim"] = "walk"
     is_hostile: bool = False
+    is_rideable: bool = False
+    egg_primary_color: int = 0x3B82F6
+    egg_secondary_color: int = 0xE2E8F0
     goals: List[EntityGoalIR] = field(default_factory=list)
     geometry: GeometryIR | None = None
     texture_rel_path: str = ""  # textures/entity/<name>.png

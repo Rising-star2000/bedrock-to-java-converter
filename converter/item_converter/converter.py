@@ -154,6 +154,30 @@ def convert_items(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
         elif isinstance(comps.get("minecraft:wearable"), dict):
             armor_defense = int(comps["minecraft:wearable"].get("protection") or 2)
 
+        # Rarity
+        rarity = ""
+        rar_comp = comps.get("minecraft:rarity")
+        rar_val = ""
+        if isinstance(rar_comp, str):
+            rar_val = rar_comp.strip().lower()
+        elif isinstance(rar_comp, dict):
+            rar_val = str(rar_comp.get("value") or "").strip().lower()
+        if rar_val in {"common", "uncommon", "rare", "epic"}:
+            rarity = rar_val.upper()
+
+        # Entity / block placement components
+        places_entity_id = None
+        ep_comp = comps.get("minecraft:entity_placer")
+        if isinstance(ep_comp, dict) and ep_comp.get("entity"):
+            _, ep_path = sanitize_identifier(str(ep_comp["entity"]), mod_ir.mod_id)
+            places_entity_id = ep_path
+
+        places_block_id = None
+        bp_comp = comps.get("minecraft:block_placer")
+        if isinstance(bp_comp, dict) and bp_comp.get("block"):
+            _, bp_path = sanitize_identifier(str(bp_comp["block"]), mod_ir.mod_id)
+            places_block_id = bp_path
+
         # Custom interactions
         has_custom_use = any(k in comps for k in ("minecraft:on_use", "minecraft:custom_components"))
         handheld = bool(comps.get("minecraft:hand_equipped", False))
@@ -219,7 +243,7 @@ def convert_items(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
                     )
                 )
 
-        requires_custom = bool(lore) or has_custom_use
+        requires_custom = bool(lore) or has_custom_use or bool(places_entity_id) or bool(places_block_id)
 
         mod_ir.items.append(
             ItemIR(
@@ -240,6 +264,9 @@ def convert_items(addon: BedrockAddon, mod_ir: JavaModIR) -> None:
                 has_custom_use=has_custom_use,
                 requires_custom_class=requires_custom,
                 handheld=handheld,
+                rarity=rarity,
+                places_entity_id=places_entity_id,
+                places_block_id=places_block_id,
                 support_level=support_level,
                 unsupported_components=unsupported,
             )

@@ -23,6 +23,9 @@ SUPPORTED_ITEM_COMPONENTS = {
     "minecraft:hand_equipped": "Mapped to item/handheld parent model",
     "minecraft:foil": "Supported via glint metadata note",
     "minecraft:glint": "Supported via glint metadata note",
+    "minecraft:rarity": "Mapped to Item.Properties().rarity(Rarity.*)",
+    "minecraft:entity_placer": "Mapped to right-click entity spawner Item.useOn()",
+    "minecraft:block_placer": "Mapped to right-click block placement Item.useOn()",
 }
 
 PARTIAL_ITEM_COMPONENTS = {
@@ -89,7 +92,7 @@ SUPPORTED_ENTITY_COMPONENTS = {
 }
 
 PARTIAL_ENTITY_COMPONENTS = {
-    "minecraft:rideable": "Rideable behavior requires custom AbstractHorse/Mount implementation",
+    "minecraft:rideable": "Right-click riding/sitting enabled via mobInteract(); custom seat offsets need review",
     "minecraft:tameable": "Requires TamableAnimal subclass review",
     "minecraft:spell_effects": "Custom effect application noted in report",
     "minecraft:shooter": "RangedAttackGoal template note emitted",

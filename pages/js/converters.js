@@ -494,6 +494,28 @@ export function convertItems(addon, modIr) {
     else if (isFood) itemKind = "food";
     else if (hasCustomUse) itemKind = "custom";
 
+    // Rarity
+    let rarity = "";
+    const rarComp = comps["minecraft:rarity"];
+    const rarVal = typeof rarComp === "string"
+      ? rarComp.trim().toLowerCase()
+      : String(rarComp?.value || "").trim().toLowerCase();
+    if (["common", "uncommon", "rare", "epic"].includes(rarVal)) {
+      rarity = rarVal.toUpperCase();
+    }
+
+    // Entity / block placement components
+    let placesEntityId = null;
+    if (comps["minecraft:entity_placer"]?.entity) {
+      const [, epPath] = sanitizeIdentifier(String(comps["minecraft:entity_placer"].entity), modIr.modId);
+      placesEntityId = epPath;
+    }
+    let placesBlockId = null;
+    if (comps["minecraft:block_placer"]?.block) {
+      const [, bpPath] = sanitizeIdentifier(String(comps["minecraft:block_placer"].block), modIr.modId);
+      placesBlockId = bpPath;
+    }
+
     const iconComp = comps["minecraft:icon"];
     const iconKey = typeof iconComp === "string"
       ? iconComp
@@ -528,8 +550,11 @@ export function convertItems(addon, modIr) {
       texturePath: `${modIr.modId}:${resolvedTex}`,
       lore,
       hasCustomUse,
-      requiresCustomClass: lore.length > 0 || hasCustomUse,
+      requiresCustomClass: lore.length > 0 || hasCustomUse || Boolean(placesEntityId) || Boolean(placesBlockId),
       handheld,
+      rarity,
+      placesEntityId,
+      placesBlockId,
       supportLevel,
       unsupportedComponents,
     });
@@ -1003,6 +1028,20 @@ export function convertEntities(addon, modIr) {
     }
 
     const pascal = toPascalCase(entPath);
+    const isRideable = "minecraft:rideable" in comps;
+    let colorHash = 0;
+    for (let idx = 0; idx < entPath.length; idx++) {
+      colorHash += (idx + 1) * entPath.charCodeAt(idx);
+    }
+    const palette = [
+      [0x3B82F6, 0xDBEAFE], [0xEF4444, 0xFEE2E2], [0x10B981, 0xD1FAE5],
+      [0xF59E0B, 0xFEF3C7], [0x8B5CF6, 0xEDE9FE], [0xEC4899, 0xFCE7F3],
+      [0x06B6D4, 0xCFFAFE], [0x84CC16, 0xECFCCB],
+    ];
+    const [eggPrimaryColor, eggSecondaryColor] = palette[colorHash % palette.length];
+    const eggLangKey = `item.${modIr.modId}.${entPath}_spawn_egg`;
+    modIr.langEntries[eggLangKey] = modIr.langEntries[eggLangKey] || `${displayName} Spawn Egg`;
+
     modIr.entities.push({
       id: entPath,
       className: `${pascal}Entity`,
@@ -1020,6 +1059,9 @@ export function convertEntities(addon, modIr) {
       knockbackResistance: Math.max(0, Math.min(1, Number(comps["minecraft:knockback_resistance"]?.value) || 0)),
       scale: Math.max(0.1, Number(comps["minecraft:scale"]?.value) || 1),
       navigation,
+      isRideable,
+      eggPrimaryColor,
+      eggSecondaryColor,
       goals,
       geometry,
       textureRelPath: texRelPath,
@@ -1028,6 +1070,22 @@ export function convertEntities(addon, modIr) {
       supportLevel,
       unsupportedComponents,
     });
+  }
+
+  // Validate & auto-link placement items after all entities are registered
+  const entityIds = new Set(modIr.entities.map((e) => e.id));
+  const blockIds = new Set(modIr.blocks.map((b) => b.id));
+  for (const item of modIr.items) {
+    if (item.placesEntityId && !entityIds.has(item.placesEntityId)) item.placesEntityId = null;
+    if (item.placesBlockId && !blockIds.has(item.placesBlockId)) item.placesBlockId = null;
+    if (!item.placesEntityId && !item.placesBlockId && item.itemKind === "basic" && entityIds.has(item.id)) {
+      item.placesEntityId = item.id;
+    }
+    if (item.placesEntityId || item.placesBlockId) {
+      item.requiresCustomClass = true;
+    } else {
+      item.requiresCustomClass = item.lore.length > 0 || item.hasCustomUse;
+    }
   }
 }
 
