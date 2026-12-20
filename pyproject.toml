@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bedrock-to-java-converter"
+version = "0.1.0"
+description = "Open-source Minecraft Bedrock Edition Addon to Java Edition Mod Converter (Fabric, NeoForge, Forge)"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.11"
+authors = [{name = "Bedrock2Java Contributors"}]
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn>=0.29",
+    "pydantic>=2.6",
+    "pillow>=10.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+bedrock2java = "cli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["converter*", "cli*", "web*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+markers = [
+    "gradle: marks tests that invoke real Gradle compilation (may be slow on first download)",
+]

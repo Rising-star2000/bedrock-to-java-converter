@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
+
+# Generated mod outputs & temporary jobs
+output/fabric/*
+output/neoforge/*
+output/forge/*
+!output/fabric/.gitkeep
+!output/neoforge/.gitkeep
+!output/forge/.gitkeep
+.work/
+*.jar
+
+# Gradle
+.gradle/
+**/build/
+**/.gradle/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
+*.swp
