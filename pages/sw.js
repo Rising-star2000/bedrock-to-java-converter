@@ -1,4 +1,4 @@
-const CACHE_NAME = "b2j-pwa-v1";
+const CACHE_NAME = "b2j-pwa-v2";
 const PRECACHE = [
   "./",
   "./index.html",
