@@ -10,7 +10,7 @@ An open-source tool that analyzes **Minecraft Bedrock Edition** addons (`.mcaddo
 
 - Runs **100% in your browser** via GitHub Pages — free, zero server maintenance, and addon files never leave your device.
 - **Installable PWA**: Tap *"Add to Home Screen"* on Android/iOS for quick offline use.
-- **Mobile `.jar` builds**: Every exported `.zip` includes a ready-to-run `.github/workflows/build-mod.yml` workflow so you can upload it to GitHub and download the compiled `.jar` from Actions without a PC.
+- **Mobile `.jar` builds**: Upload your single exported `.zip` (or raw `.mcaddon`/`.mcpack`) to [`build-queue/`](https://github.com/Rising-star2000/bedrock-to-java-converter/upload/main/build-queue) and GitHub Actions (`build-from-upload.yml`) compiles and gives you a downloadable `compiled-mod-jar` artifact — no PC or folder uploads needed!
 
 ---
 
