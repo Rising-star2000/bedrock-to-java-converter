@@ -17,6 +17,12 @@
 | `pytest` | MIT | Automated test suite & compatibility tests |
 | `httpx` | BSD-3-Clause | FastAPI `TestClient` transport |
 
+## Browser Web App Dependencies (GitHub Pages PWA)
+
+| Package | License | Purpose |
+|---------|---------|---------|
+| `jszip` `3.10.1` (vendored in `pages/vendor/jszip.min.js`) | MIT / GPL-3.0 dual (used under MIT) | Client-side `.mcaddon` / `.mcpack` / `.zip` extraction and Java project ZIP export |
+
 ## Minecraft Modding Ecosystem References (Used via Official APIs / Generated Build Scripts)
 
 | Project | License | How Used |

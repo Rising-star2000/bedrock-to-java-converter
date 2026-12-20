@@ -4,6 +4,14 @@ An open-source tool that analyzes **Minecraft Bedrock Edition** addons (`.mcaddo
 
 > **Not a file renamer**: Bedrock2Java translates entities, AI goals, geometry, animations, custom blocks, block states, items, weapons, armor, food, recipes (including brewing & smithing), loot tables, textures, sounds, and `@minecraft/server` scripts into editable, compilable Java Gradle projects and distributable `.jar` files.
 
+## Live Web App (Works on Phones, Tablets & Desktops)
+
+**[Open Bedrock2Java Converter Web App](https://rising-star2000.github.io/bedrock-to-java-converter/)**
+
+- Runs **100% in your browser** via GitHub Pages — free, zero server maintenance, and addon files never leave your device.
+- **Installable PWA**: Tap *"Add to Home Screen"* on Android/iOS for quick offline use.
+- **Mobile `.jar` builds**: Every exported `.zip` includes a ready-to-run `.github/workflows/build-mod.yml` workflow so you can upload it to GitHub and download the compiled `.jar` from Actions without a PC.
+
 ---
 
 ## Features
